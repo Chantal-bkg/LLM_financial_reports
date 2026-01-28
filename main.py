@@ -1,50 +1,55 @@
-from fastapi import FastAPI, UploadFile, File
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-import pandas as pd
+import tensorflow as tf
+import numpy as np
+import pickle
 
-from financial_logic import compute_financial_summary
-from llm_service import generate_report
+app = FastAPI(title="Financial Risk API")
 
-app = FastAPI()
+# Chargement du modèle et des outils de prétraitement
+model = tf.keras.models.load_model("model.h5")
+with open('scaler.pkl', 'rb') as f:
+    scaler = pickle.load(f)
+with open('encoder.pkl', 'rb') as f:
+    encoder = pickle.load(f)
 
-@app.get("/")
-def root():
-    return {"status": "Backend running"}
+class CompanyData(BaseModel):
+    revenue: float
+    net_income: float
+    total_assets: float
+    total_liabilities: float
+    cash_flow: float
 
+@app.post("/predict_risk", operation_id="predict_financial_risk")
+async def predict_risk(data: CompanyData):
+    """Prédit le niveau de risque financier d'une entreprise."""
+    try:
+        # Préparation des données
+        input_list = [[data.revenue, data.net_income, data.total_assets, data.total_liabilities, data.cash_flow]]
+        scaled_data = scaler.transform(input_list)
+        
+        # Prédiction
+        prediction = model.predict(scaled_data)
+        class_idx = np.argmax(prediction)
+        risk_label = encoder.inverse_transform([class_idx])[0]
+        confidence = float(np.max(prediction))
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+        return {
+            "risk_level": risk_label,
+            "confidence_score": round(confidence, 4),
+            "recommendation": "Examen manuel requis" if risk_label == "High" else "Standard"
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
-DATA_PATH = "data/temp.csv"
-
-@app.post("/upload")
-async def upload_csv(file: UploadFile = File(...)):
-    df = pd.read_csv(file.file)
-    df.to_csv(DATA_PATH, index=False)
-
-    return {
-        "institutions": df["Institution"].unique().tolist(),
-        "years": sorted(df["Year"].unique().tolist())
-    }
-
-class ReportRequest(BaseModel):
-    institution: str
-    year: int
-
-@app.post("/generate-report")
-async def generate(data: ReportRequest):
-    df = pd.read_csv(DATA_PATH)
-    df = df[
-        (df["Institution"] == data.institution) &
-        (df["Year"] == data.year)
-    ]
-
-    summary = compute_financial_summary(df)
-    report_text = generate_report(summary, data.institution, data.year)
-
-    return {"report": report_text}
+# if __name__ == "__main__":
+#     import uvicorn
+#     uvicorn.run(app, host="0.0.0.0", port=8000)
+    
+    # Dans main.py, modifiez la fin du fichier :
+if __name__ == "__main__":
+    import uvicorn
+    import os
+    # Render définit une variable d'environnement PORT
+    port = int(os.environ.get("PORT", 8000)) 
+    uvicorn.run(app, host="0.0.0.0", port=port)

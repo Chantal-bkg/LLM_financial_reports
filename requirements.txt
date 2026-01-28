@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+tensorflow-cpu  # Utilisez cpu pour éviter des frais/tailles inutiles sur Render
+pandas
+scikit-learn
+numpy
+python-multipart
