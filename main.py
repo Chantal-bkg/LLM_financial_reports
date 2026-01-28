@@ -3,53 +3,54 @@ from pydantic import BaseModel
 import tensorflow as tf
 import numpy as np
 import pickle
+import os
 
 app = FastAPI(title="Financial Risk API")
 
-# Chargement du modèle et des outils de prétraitement
+# Chargement sécurisé des modèles
 model = tf.keras.models.load_model("model.h5")
-with open('scaler.pkl', 'rb') as f:
-    scaler = pickle.load(f)
-with open('encoder.pkl', 'rb') as f:
-    encoder = pickle.load(f)
+scaler = pickle.load(open('scaler.pkl', 'rb'))
+encoder = pickle.load(open('encoder.pkl', 'rb'))
 
-class CompanyData(BaseModel):
-    revenue: float
-    net_income: float
-    total_assets: float
-    total_liabilities: float
-    cash_flow: float
+# 1. Aligner les champs sur le CSV (6 colonnes)
+class SportData(BaseModel):
+    football: float
+    mens_basketball: float
+    womens_basketball: float
+    other_sports: float
+    non_program_specific: float
+    total: float
 
-@app.post("/predict_risk", operation_id="predict_financial_risk")
-async def predict_risk(data: CompanyData):
-    """Prédit le niveau de risque financier d'une entreprise."""
+@app.post("/predict_risk")
+async def predict_risk(data: SportData):
     try:
-        # Préparation des données
-        input_list = [[data.revenue, data.net_income, data.total_assets, data.total_liabilities, data.cash_flow]]
+        # 2. Préparation des données avec les 6 colonnes attendues
+        input_list = [[
+            data.football, 
+            data.mens_basketball, 
+            data.womens_basketball, 
+            data.other_sports, 
+            data.non_program_specific, 
+            data.total
+        ]]
+        
+        # Le scaler attend 6 colonnes, il les recevra ici
         scaled_data = scaler.transform(input_list)
         
         # Prédiction
         prediction = model.predict(scaled_data)
         class_idx = np.argmax(prediction)
-        risk_label = encoder.inverse_transform([class_idx])[0]
+        risk_label = str(encoder.inverse_transform([class_idx])[0])
         confidence = float(np.max(prediction))
 
         return {
-            "risk_level": risk_label,
-            "confidence_score": round(confidence, 4),
-            "recommendation": "Examen manuel requis" if risk_label == "High" else "Standard"
+            "prediction_category": risk_label,
+            "confidence_score": round(confidence, 4)
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-# if __name__ == "__main__":
-#     import uvicorn
-#     uvicorn.run(app, host="0.0.0.0", port=8000)
-    
-    # Dans main.py, modifiez la fin du fichier :
 if __name__ == "__main__":
     import uvicorn
-    import os
-    # Render définit une variable d'environnement PORT
     port = int(os.environ.get("PORT", 8000)) 
     uvicorn.run(app, host="0.0.0.0", port=port)

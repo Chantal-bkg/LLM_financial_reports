@@ -1,6 +1,6 @@
 import os
 
-SCHEMA_URL = "http://localhost:8000/openapi.json"
+SCHEMA_URL = "https://llm-financial-reports.onrender.com"
 API_KEY = os.environ.get("AIzaSyC3iMkcBU4M2BIOKucdApQ4DY0j1WIXkhM")
 
 if not API_KEY:
